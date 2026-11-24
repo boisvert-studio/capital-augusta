@@ -22,18 +22,45 @@ const esc = (t: string) =>
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] as string
   );
 
-// -- Photo lightbox (building and commercial galleries) -----------------------------------
+// -- Photo lightbox (building and commercial galleries, unit photos, types table) ----------
 
-const galleryLightbox = (gallery: Element, fr: boolean) => {
-  const imgs = [...gallery.querySelectorAll('img')];
-  if (!imgs.length) return;
+type Shot = { src: string; alt: string };
+
+const shotOf = (img: HTMLImageElement): Shot => ({
+  src: img.currentSrc || img.src,
+  alt: img.alt || '',
+});
+
+// The unit page and the types table reuse the building gallery's lightbox; its rules live in
+// the building template's embed, so the other pages get them from here (only shown on demand).
+const LB_CSS =
+  '.fiche_lb{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;background:rgba(22,28,50,.94);touch-action:pan-y}' +
+  '.fiche_lb[hidden]{display:none}' +
+  '.fiche_lb img{max-width:92vw;max-height:84vh;object-fit:contain;background:#fff;user-select:none;-webkit-user-drag:none}' +
+  '.fiche_lb button{position:absolute;display:flex;align-items:center;justify-content:center;width:48px;height:48px;border:0;border-radius:50%;background:rgba(255,255,255,.12);color:#fff;font-size:24px;cursor:pointer}' +
+  '.fiche_lb button:hover{background:rgba(255,255,255,.24)}' +
+  '.fiche_lb button[hidden]{display:none}' +
+  '.fiche_lb-close{top:20px;right:20px}' +
+  '.fiche_lb-prev{left:20px}' +
+  '.fiche_lb-next{right:20px}' +
+  '.fiche_lb-count{position:absolute;bottom:20px;left:0;right:0;color:rgba(255,255,255,.8);font-size:var(--text--small);text-align:center}' +
+  '@media (max-width:767px){.fiche_lb-prev,.fiche_lb-next{bottom:16px;top:auto}}';
+let lbCss = false;
+const ensureLbCss = () => {
+  if (lbCss) return;
+  lbCss = true;
+  document.head.append(Object.assign(document.createElement('style'), { textContent: LB_CSS }));
+};
+
+// One lightbox over a set of photos: arrows, arrow keys, swipe, « 3 / 10 ». Returns `open(n)`.
+const pagingLightbox = (shots: Shot[], fr: boolean, label: string) => {
   const d = document;
   const lb = d.createElement('div');
   lb.className = 'fiche_lb';
   lb.hidden = true;
   lb.setAttribute('role', 'dialog');
   lb.setAttribute('aria-modal', 'true');
-  lb.setAttribute('aria-label', fr ? 'Photos de l’immeuble' : 'Building photos');
+  lb.setAttribute('aria-label', label);
   lb.innerHTML =
     `<img alt=""><button type="button" class="fiche_lb-close" aria-label="${fr ? 'Fermer' : 'Close'}">×</button>` +
     `<button type="button" class="fiche_lb-prev" aria-label="${fr ? 'Photo précédente' : 'Previous photo'}">‹</button>` +
@@ -43,6 +70,8 @@ const galleryLightbox = (gallery: Element, fr: boolean) => {
 
   const im = lb.querySelector('img') as HTMLImageElement;
   const count = lb.querySelector('.fiche_lb-count') as HTMLElement;
+  // No native image drag: it would swallow the swipe below.
+  im.draggable = false;
   const btnClose = lb.querySelector('.fiche_lb-close') as HTMLButtonElement;
   const btnPrev = lb.querySelector('.fiche_lb-prev') as HTMLButtonElement;
   const btnNext = lb.querySelector('.fiche_lb-next') as HTMLButtonElement;
@@ -50,10 +79,10 @@ const galleryLightbox = (gallery: Element, fr: boolean) => {
   let last: Element | null = null;
 
   const show = (n: number) => {
-    i = (n + imgs.length) % imgs.length;
-    im.src = imgs[i].currentSrc || imgs[i].src;
-    im.alt = imgs[i].alt || '';
-    count.textContent = `${i + 1} / ${imgs.length}`;
+    i = (n + shots.length) % shots.length;
+    im.src = shots[i].src;
+    im.alt = shots[i].alt;
+    count.textContent = shots.length > 1 ? `${i + 1} / ${shots.length}` : '';
   };
   const open = (n: number) => {
     last = d.activeElement;
@@ -68,21 +97,7 @@ const galleryLightbox = (gallery: Element, fr: boolean) => {
     if (last instanceof HTMLElement) last.focus();
   };
 
-  imgs.forEach((img, n) => {
-    const it = img.closest('.w-dyn-item') || img;
-    it.setAttribute('tabindex', '0');
-    it.setAttribute('role', 'button');
-    it.setAttribute('aria-label', `${fr ? 'Agrandir la photo ' : 'Enlarge photo '}${n + 1}`);
-    it.addEventListener('click', () => open(n));
-    it.addEventListener('keydown', (e) => {
-      const { key } = e as KeyboardEvent;
-      if (key === 'Enter' || key === ' ') {
-        e.preventDefault();
-        open(n);
-      }
-    });
-  });
-  if (imgs.length < 2) {
+  if (shots.length < 2) {
     btnPrev.hidden = true;
     btnNext.hidden = true;
   }
@@ -91,6 +106,18 @@ const galleryLightbox = (gallery: Element, fr: boolean) => {
   btnNext.addEventListener('click', () => show(i + 1));
   lb.addEventListener('click', (e) => {
     if (e.target === lb) close();
+  });
+  // Swipe on touch screens: a mostly horizontal drag of 40 px or more turns the page.
+  let x0 = 0;
+  let y0 = 0;
+  lb.addEventListener('pointerdown', (e) => {
+    x0 = e.clientX;
+    y0 = e.clientY;
+  });
+  lb.addEventListener('pointerup', (e) => {
+    const dx = e.clientX - x0;
+    if (shots.length > 1 && Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(e.clientY - y0))
+      show(i + (dx < 0 ? 1 : -1));
   });
   d.addEventListener('keydown', (e) => {
     if (lb.hidden) return;
@@ -103,6 +130,116 @@ const galleryLightbox = (gallery: Element, fr: boolean) => {
       e.preventDefault();
       f[(k + (e.shiftKey ? -1 : 1) + f.length) % f.length].focus();
     }
+  });
+  return open;
+};
+
+// Makes a non-button element open the lightbox by click, Enter or Space.
+const opener = (el: Element, label: string, open: () => void) => {
+  el.setAttribute('tabindex', '0');
+  el.setAttribute('role', 'button');
+  el.setAttribute('aria-label', label);
+  el.addEventListener('click', open);
+  el.addEventListener('keydown', (e) => {
+    const { key } = e as KeyboardEvent;
+    if (key === 'Enter' || key === ' ') {
+      e.preventDefault();
+      open();
+    }
+  });
+};
+
+const galleryLightbox = (gallery: Element, fr: boolean) => {
+  const imgs = [...gallery.querySelectorAll('img')];
+  if (!imgs.length) return;
+  // Shots are read when the lightbox opens a photo, so the srcset choice is the loaded one.
+  const shots = imgs.map(shotOf);
+  const open = pagingLightbox(shots, fr, fr ? 'Photos de l’immeuble' : 'Building photos');
+  imgs.forEach((img, n) => {
+    opener(
+      img.closest('.w-dyn-item') || img,
+      `${fr ? 'Agrandir la photo ' : 'Enlarge photo '}${n + 1}`,
+      () => {
+        shots[n] = shotOf(img);
+        open(n);
+      }
+    );
+  });
+};
+
+// -- Types table: « Voir le plan » --------------------------------------------------------
+
+// Each type row carries a hidden `[data-ca-tmedia]` block (Designer, 2026-11-24): the type's Plan
+// as `img[data-ca-tmedia-plan]` and its Photos in a nested list `[data-ca-tmedia-photos]`. The
+// row's « Plan » cell becomes a button opening them in the lightbox, so every type can be seen,
+// available or not (Danny 2026-11-24; the prototype had it as plain text). A type with photos
+// and no plan gets a « Photos » cell. Hidden images are `loading=lazy`, so nothing downloads
+// until the lightbox shows them.
+const TYPE_OPEN_CSS =
+  '.fiche_t-open{padding:0;border:0;background:none;color:var(--bronze-text);font:inherit;font-size:var(--text--xsmall);text-decoration:underline;text-underline-offset:3px;cursor:pointer}' +
+  '.fiche_t-open:hover{color:var(--navy)}';
+
+const typeMedia = (fr: boolean) => {
+  const d = document;
+  const ok = (i: HTMLImageElement) =>
+    !!i.getAttribute('src') && !i.classList.contains('w-dyn-bind-empty');
+  let css = false;
+  d.querySelectorAll<HTMLElement>('[data-ca-section="types"] .fiche_trow').forEach((row) => {
+    const media = (row.closest('.w-dyn-item') || row).querySelector('[data-ca-tmedia]');
+    if (!media) return;
+    const plan = [...media.querySelectorAll<HTMLImageElement>('img[data-ca-tmedia-plan]')].find(ok);
+    const photos = [
+      ...media.querySelectorAll<HTMLImageElement>('[data-ca-tmedia-photos] img'),
+    ].filter(ok);
+    if (!plan && !photos.length) return;
+    const type = row.querySelector('[data-bt="type"]')?.textContent?.trim() || '';
+    const shots: Shot[] = [
+      ...(plan
+        ? [{ src: plan.src, alt: plan.alt || (fr ? `Plan du ${type}` : `${type} floor plan`) }]
+        : []),
+      ...photos.map((i) => ({ src: i.src, alt: i.alt || '' })),
+    ];
+    ensureLbCss();
+    if (!css) {
+      css = true;
+      d.head.append(Object.assign(d.createElement('style'), { textContent: TYPE_OPEN_CSS }));
+    }
+    const open = pagingLightbox(
+      shots,
+      fr,
+      fr ? `${type} : plan et photos` : `${type}: floor plan and photos`
+    );
+    let cell = row.querySelector('.fiche_t-plan');
+    if (!cell) {
+      cell = d.createElement('div');
+      cell.className = 'fiche_t-plan';
+      cell.innerHTML = '<div class="fiche_u-k"></div><div class="fiche_u-v"></div>';
+      row.appendChild(cell);
+    }
+    const k = cell.querySelector('.fiche_u-k');
+    if (k) k.textContent = plan ? (fr ? 'Plan' : 'Floor plan') : 'Photos';
+    const v = cell.querySelector('.fiche_u-v');
+    if (!v) return;
+    const btn = d.createElement('button');
+    btn.type = 'button';
+    btn.className = 'fiche_t-open';
+    btn.textContent = plan
+      ? fr
+        ? 'Voir le plan'
+        : 'View plan'
+      : fr
+        ? 'Voir les photos'
+        : 'View photos';
+    const n = photos.length;
+    btn.setAttribute(
+      'aria-label',
+      fr
+        ? `${plan ? 'Voir le plan' : 'Voir les photos'} du ${type}${plan && n ? ` et ${n} photo${n > 1 ? 's' : ''}` : ''}`
+        : `${plan ? 'View the floor plan' : 'View photos'} of the ${type}${plan && n ? ` and ${n} photo${n > 1 ? 's' : ''}` : ''}`
+    );
+    btn.addEventListener('click', () => open(0));
+    v.textContent = '';
+    v.appendChild(btn);
   });
 };
 
@@ -268,6 +405,7 @@ const startBuilding = (fr: boolean) => {
 
   const gallery = d.querySelector('.fiche_gallery');
   if (gallery) galleryLightbox(gallery, fr);
+  typeMedia(fr);
 
   // The derived FAQ items read the amenity visibility and the service pills built above, so
   // they wait for the page to finish loading.
@@ -386,14 +524,21 @@ const addBuildingFaq = (fr: boolean) => {
 // The plan frame when the type has no floor plan: the building's first photo takes the
 // placeholder's place (Danny 2026-10-19). Same 320 / 220 px height as the placeholder, so nothing
 // moves; the rule is injected with the photo, which is itself built after first paint.
+// `.unit_photo-more` is the « +N » on the last tile when more photos wait in the lightbox.
 const PLAN_PHOTO_CSS =
   '.unit_plan-frame:has(>.unit_plan-photo){padding:0}' +
   '.unit_plan-frame .unit_plan-photo{height:320px;border-radius:0}' +
   '@media (max-width:767px){.unit_plan-frame .unit_plan-photo{height:220px}}';
+const UNIT_PHOTO_CSS =
+  '.unit_photo{position:relative}' +
+  '.unit_photo-more{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(22,28,50,.55);color:#fff;font-family:var(--font--heading);font-size:var(--type--h4);pointer-events:none}' +
+  '.unit_plan-img[role=button]{cursor:zoom-in}';
 
-// Two photos, each opening a one-image lightbox: the unit type's own photos when it has some
-// (`own`, Danny 2026-10-21), else the building's. With `ph` (the visible « Plan d’étage à venir »
-// placeholder), the first photo replaces it and the pair skips that photo.
+// Plan + two tiles on the page (the approved prototype's layout); every tile opens one lightbox
+// over the plan and all the photos (Danny 2026-11-24, after Frédérique found 7 of 9 type photos
+// unreachable). The photos are the unit type's own when it has some (`own`, Danny 2026-10-21),
+// else the building's. With `ph` (the visible « Plan d’étage à venir » placeholder), the first
+// photo replaces it and the pair skips that photo.
 const unitPhotos = (
   box: Element,
   building: Element,
@@ -417,64 +562,38 @@ const unitPhotos = (
     : fr
       ? 'Photo de l’immeuble'
       : 'Building photo';
-  let lb: HTMLElement | null = null;
-  let im: HTMLImageElement | null = null;
-  let last: Element | null = null;
 
-  const close = () => {
-    if (!lb) return;
-    lb.hidden = true;
-    d.documentElement.style.overflow = '';
-    if (last instanceof HTMLElement) last.focus();
-  };
-  const open = (src: string, alt: string) => {
-    if (!lb) {
-      lb = d.createElement('div');
-      lb.className = 'unit_lb';
-      lb.hidden = true;
-      lb.setAttribute('role', 'dialog');
-      lb.setAttribute('aria-modal', 'true');
-      lb.setAttribute('aria-label', what);
-      lb.innerHTML = `<img alt=""><button type="button" aria-label="${fr ? 'Fermer' : 'Close'}">×</button>`;
-      d.body.appendChild(lb);
-      im = lb.querySelector('img');
-      const box = lb;
-      const btn = lb.querySelector('button') as HTMLButtonElement;
-      btn.addEventListener('click', close);
-      box.addEventListener('click', (e) => {
-        if (e.target === box) close();
-      });
-      d.addEventListener('keydown', (e) => {
-        if (box.hidden) return;
-        if (e.key === 'Escape') close();
-        else if (e.key === 'Tab') {
-          e.preventDefault();
-          btn.focus();
-        }
-      });
-    }
-    last = d.activeElement;
-    if (im) {
-      im.src = src;
-      im.alt = alt;
-    }
-    lb.hidden = false;
-    d.documentElement.style.overflow = 'hidden';
-    lb.querySelector('button')?.focus();
-  };
+  const planImg = ph
+    ? null
+    : d.querySelector<HTMLImageElement>('.unit_plan-frame img.unit_plan-img');
+  const fallbackAlt = building.getAttribute('data-name') || '';
+  const shots: Shot[] = [
+    ...(planImg ? [{ ...shotOf(planImg), alt: planImg.alt || (fr ? 'Plan' : 'Floor plan') }] : []),
+    ...imgs.map((i) => ({ ...shotOf(i), alt: i.alt || fallbackAlt })),
+  ];
+  if (!shots.length) return;
+  ensureLbCss();
+  d.head.append(Object.assign(d.createElement('style'), { textContent: UNIT_PHOTO_CSS }));
+  const open = pagingLightbox(
+    shots,
+    fr,
+    own ? (fr ? 'Plan et photos du logement type' : 'Typical unit plan and photos') : what
+  );
+  const at = (img: HTMLImageElement) => imgs.indexOf(img) + (planImg ? 1 : 0);
+
+  if (planImg) opener(planImg, fr ? 'Agrandir le plan' : 'Enlarge floor plan', () => open(0));
 
   const photo = (src: HTMLImageElement, label: string, lazy: boolean) => {
     const b = d.createElement('button');
     b.type = 'button';
     b.className = 'unit_photo';
-    const alt = src.alt || building.getAttribute('data-name') || '';
     b.setAttribute('aria-label', label);
     const i = d.createElement('img');
     i.src = src.currentSrc || src.src;
-    i.alt = alt;
+    i.alt = src.alt || fallbackAlt;
     if (lazy) i.loading = 'lazy';
     b.appendChild(i);
-    b.addEventListener('click', () => open(i.src, alt));
+    b.addEventListener('click', () => open(at(src)));
     return b;
   };
 
@@ -497,10 +616,27 @@ const unitPhotos = (
     if (note) note.textContent = what;
   }
 
+  // Photos on the page: the plan (or hero) and the pair; the rest wait behind « +N ».
+  const shown = (planImg || hero ? 1 : 0) + pick.length;
+  const more = shots.length - shown;
   pick.forEach((src, n) => {
-    const b = photo(src, `${fr ? 'Agrandir la photo ' : 'Enlarge photo '}${n + 1}`, true);
+    const isLast = n === pick.length - 1;
+    const label =
+      isLast && more > 0
+        ? fr
+          ? `Voir les ${shots.length} photos`
+          : `See all ${shots.length} photos`
+        : `${fr ? 'Agrandir la photo ' : 'Enlarge photo '}${n + 1}`;
+    const b = photo(src, label, true);
     // A lone photo spans the pair's two columns rather than leaving one empty.
     if (pick.length === 1) b.style.gridColumn = '1 / -1';
+    if (isLast && more > 0) {
+      const tag = d.createElement('span');
+      tag.className = 'unit_photo-more';
+      tag.setAttribute('aria-hidden', 'true');
+      tag.textContent = `+${more}`;
+      b.appendChild(tag);
+    }
     box.appendChild(b);
   });
 };
