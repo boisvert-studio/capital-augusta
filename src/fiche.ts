@@ -243,6 +243,17 @@ const typeMedia = (fr: boolean) => {
   });
 };
 
+// « Certaines exceptions peuvent s’appliquer. » under the included-services pills: heating or
+// electricity isn't included in some units (Frédérique, 2026-11-12).
+const servicesNote = (box: Element, fr: boolean) => {
+  if (!box.children.length || box.nextElementSibling?.classList.contains('fiche_svc-note')) return;
+  const p = document.createElement('p');
+  p.className = 'fiche_note fiche_svc-note';
+  p.style.margin = '8px 0 0';
+  p.textContent = fr ? 'Certaines exceptions peuvent s’appliquer.' : 'Some exceptions may apply.';
+  box.after(p);
+};
+
 // -- Building fiche -----------------------------------------------------------------------
 
 const STM_MARK =
@@ -380,6 +391,7 @@ const startBuilding = (fr: boolean) => {
     }
     (it.closest('.w-dyn-item') || it).remove();
   });
+  if (svc) servicesNote(svc, fr);
   d.querySelectorAll('[data-ca-group="incluses"] .w-dyn-items').forEach((list) => {
     if (!list.children.length) {
       const g = list.closest<HTMLElement>('.fiche_group');
@@ -687,6 +699,7 @@ const startUnit = (fr: boolean) => {
       s.textContent = n;
       box.appendChild(s);
     });
+    servicesNote(box, fr);
     wrap.classList.add('is-on');
   }
 
