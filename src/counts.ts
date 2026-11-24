@@ -10,7 +10,7 @@
 // Everything is read from the DOM and written back to it. Each part does nothing when its
 // attributes are absent. The attribute contract is in docs/contracts.md.
 
-import { parseEnglishDate } from './format';
+import { parseCmsDate } from './format';
 
 const english = () => (document.documentElement.lang || 'fr').toLowerCase().startsWith('en');
 
@@ -78,11 +78,11 @@ const NOW_WITHIN_DAYS = 7;
 const DAY_MS = 86_400_000;
 
 // "2026-12-05" or "2026-12-05T05:00:00.000Z" (taken as the calendar date), else the English
-// text Webflow prints ("December 5, 2026").
+// text Webflow prints ("December 5, 2026", « décembre 5, 2026 »).
 const parseDate = (raw: string) => {
   const iso = raw.trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (iso) return new Date(Date.UTC(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3])));
-  return parseEnglishDate(raw);
+  return parseCmsDate(raw);
 };
 
 const availText = (days: number) => {
