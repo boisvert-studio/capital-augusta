@@ -205,5 +205,6 @@ export const EN: Record<string, string> = {
   // Privacy
   'Responsable de la protection des renseignements personnels':
     'Person in charge of the protection of personal information',
-  'Coordonnatrice, Capital Augusta': 'Coordinator, Capital Augusta',
+  'Directrice de la coordination et des relations locataire, Capital Augusta':
+    'Director of Coordination and Tenant Relations, Capital Augusta',
 };
