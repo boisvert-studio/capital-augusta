@@ -11,6 +11,8 @@
 // embeds: injected from here it would land after first paint and the fiches would jump.
 // French and English text are both written here, so i18n.ts has nothing to translate.
 
+import { AI_ATTR, aiSentence, ensureAiCss } from './ai-photos';
+
 const isFrench = () => !(document.documentElement.lang || 'fr').toLowerCase().startsWith('en');
 
 const attr = (el: Element | null | undefined, name: string) =>
@@ -24,11 +26,13 @@ const esc = (t: string) =>
 
 // -- Photo lightbox (building and commercial galleries, unit photos, types table) ----------
 
-type Shot = { src: string; alt: string };
+// `ai`: the photo carries the client's « (IA) » mark (see ai-photos.ts).
+type Shot = { src: string; alt: string; ai?: boolean };
 
 const shotOf = (img: HTMLImageElement): Shot => ({
   src: img.currentSrc || img.src,
   alt: img.alt || '',
+  ai: img.hasAttribute(AI_ATTR),
 });
 
 // The unit page and the types table reuse the building gallery's lightbox; its rules live in
@@ -65,11 +69,14 @@ const pagingLightbox = (shots: Shot[], fr: boolean, label: string) => {
     `<img alt=""><button type="button" class="fiche_lb-close" aria-label="${fr ? 'Fermer' : 'Close'}">×</button>` +
     `<button type="button" class="fiche_lb-prev" aria-label="${fr ? 'Photo précédente' : 'Previous photo'}">‹</button>` +
     `<button type="button" class="fiche_lb-next" aria-label="${fr ? 'Photo suivante' : 'Next photo'}">›</button>` +
+    `<p class="fiche_lb-ai" hidden>${aiSentence(fr)}</p>` +
     '<div class="fiche_lb-count" aria-live="polite"></div>';
   d.body.appendChild(lb);
 
   const im = lb.querySelector('img') as HTMLImageElement;
   const count = lb.querySelector('.fiche_lb-count') as HTMLElement;
+  const aiNote = lb.querySelector('.fiche_lb-ai') as HTMLElement;
+  if (shots.some((s) => s.ai)) ensureAiCss();
   // No native image drag: it would swallow the swipe below.
   im.draggable = false;
   const btnClose = lb.querySelector('.fiche_lb-close') as HTMLButtonElement;
@@ -82,6 +89,8 @@ const pagingLightbox = (shots: Shot[], fr: boolean, label: string) => {
     i = (n + shots.length) % shots.length;
     im.src = shots[i].src;
     im.alt = shots[i].alt;
+    aiNote.hidden = !shots[i].ai;
+    lb.classList.toggle('is-ai', !!shots[i].ai);
     count.textContent = shots.length > 1 ? `${i + 1} / ${shots.length}` : '';
   };
   const open = (n: number) => {
@@ -603,6 +612,7 @@ const unitPhotos = (
     const i = d.createElement('img');
     i.src = src.currentSrc || src.src;
     i.alt = src.alt || fallbackAlt;
+    if (src.hasAttribute(AI_ATTR)) i.setAttribute(AI_ATTR, '');
     if (lazy) i.loading = 'lazy';
     b.appendChild(i);
     b.addEventListener('click', () => open(at(src)));
@@ -835,6 +845,7 @@ const startCommercial = (fr: boolean) => {
       im.sizes = '(max-width: 767px) 100vw, 50vw';
     }
     im.alt = s.getAttribute('alt') || alt;
+    if (s.hasAttribute(AI_ATTR)) im.setAttribute(AI_ATTR, '');
     it.appendChild(im);
     gallery.appendChild(it);
   });
